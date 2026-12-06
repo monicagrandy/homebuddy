@@ -34,7 +34,7 @@ services:
       db:
         condition: service_healthy
 
-  # The signed-in Streamlit web app is switched off; homebuddy.chat is the static demo.
+  # The signed-in Streamlit web app is switched off; homebuddy.chat shows maintenance.
   # Start it with `--profile web-app` (and see deploy/Caddyfile) to bring it back.
   frontend:
     profiles: ["web-app"]

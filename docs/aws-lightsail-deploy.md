@@ -165,22 +165,12 @@ Because HomeBuddy requires Cognito sign-in, set up the domain before your first 
 2. Point an `A` record at the Lightsail static IP.
 3. Update [`deploy/Caddyfile`](../deploy/Caddyfile) so the site label is your real domain instead of `:80`.
 
-The `homebuddy.chat` block serves the public demo: the static page in `deploy/site` and the backend's `/demo` routes.
-
-### The public demo
-
-homebuddy.chat is a demo page with no sign-in. Visitors ask the real agent about a few public appliance manuals and see the mobile app is coming soon. The signed-in Streamlit app is switched off but kept in the repo.
-
-1. Caddy serves `deploy/site/index.html` at `/` and forwards `/demo/*` to the backend, unbuffered and uncompressed so answers stream. `FORWARDED_ALLOW_IPS=*` gives the backend the visitor's IP from Caddy.
-2. Index the manuals into a demo household. It has no members, so only the `/demo` routes can read it:
-
-   ```bash
-   docker compose -f docker-compose.aws.yml exec backend python scripts/load_demo_documents.py --create-household --apply
-   ```
-
-   Put the id it prints in `.env` as `DEMO_HOUSEHOLD_ID`, then restart the backend with `docker compose -f docker-compose.aws.yml up -d backend`. Later runs of `python scripts/load_demo_documents.py --apply` only add manuals that are missing.
-3. Visitors get 3 questions a minute and 20 a day, and the whole demo stops at 300 a day (UTC). Change them with `DEMO_QUERIES_PER_MINUTE`, `DEMO_QUERIES_PER_VISITOR_PER_DAY` and `DEMO_QUERIES_PER_DAY`. The counts live in memory, so a restart resets them.
-4. To bring back the signed-in web app, start it with `docker compose -f docker-compose.aws.yml --profile web-app up -d` and switch the Caddyfile back to `reverse_proxy frontend:8501` (the comment at the end of the `homebuddy.chat` block shows how).
+The `homebuddy.chat` block currently returns a maintenance message (HTTP 503)
+while the native app is being polished. It serves neither the static site nor the
+public demo. Keep the existing DNS records; the API uses its own subdomain.
+The old website assets and demo code remain in the repository for future work.
+See [the household deployment guide](household-core.md#deploy-to-lightsail) for
+the current update sequence, including a database backup and Caddy recreation.
 
 ### API subdomain for the mobile apps
 

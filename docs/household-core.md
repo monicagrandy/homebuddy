@@ -79,12 +79,12 @@ or pull rather than discarding them.
 git fetch origin
 git switch main
 git pull --ff-only origin main
+docker compose -f docker-compose.aws.yml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker compose -f docker-compose.aws.yml up -d --no-deps --force-recreate caddy
 docker compose -f docker-compose.aws.yml up -d --build backend
 docker compose -f docker-compose.aws.yml ps backend
 docker compose -f docker-compose.aws.yml logs --tail=100 backend
 docker compose -f docker-compose.aws.yml exec backend alembic current
-docker compose -f docker-compose.aws.yml exec caddy caddy validate --config /etc/caddy/Caddyfile
-docker compose -f docker-compose.aws.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
 Startup applies migrations through `0007_household_collaboration`, including its
@@ -98,8 +98,11 @@ client is present in the server's `COGNITO_MOBILE_APP_CLIENT_IDS` while retainin
 any other IDs already there. It uses the existing Cognito user pool and beta
 group configuration; no client secret belongs in the native app. If you set
 `ALLOWED_HOSTS` explicitly in `.env`, retain `homebuddy.chat` as well as
-`api.homebuddy.chat` and `backend`, so the public demo continues working. The
-Caddy reload above preserves its existing site and adds the native API route.
+`api.homebuddy.chat` and `backend`, as part of the existing host allowlist. The
+Caddy configuration replaces the public website and its demo with a maintenance
+response (HTTP 503), while retaining the native API route. Recreate Caddy as shown
+above so its file mount sees the configuration fetched by Git. No DNS changes are
+needed; keep the existing root and API records.
 
 After startup, check the public endpoints:
 
