@@ -65,6 +65,7 @@ def test_ingest_upload_redacts_extracted_text_before_indexing():
 
     assert result["chunks_indexed"] == 2
     chunks = pipeline.vector_manager.calls[0]["chunks"]
+    assert all(chunk["redaction_version"] == 1 for chunk in chunks)
     assert chunks[0]["text"] == "Customer SSN [US_SSN] and email [EMAIL_ADDRESS]"
     assert chunks[1]["text"] == "Card [CREDIT_CARD] appears on this page"
 

@@ -96,7 +96,10 @@ cache. Source URLs are opened in the system browser without an API bearer token.
 The original PDF is available to household members. Indexing still redacts text
 before chunking/embedding and blocks failed redaction; the original is not a
 redacted file. The new original-file route is intended for the household UI,
-not future agent retrieval tools. MCP/Muse integration is milestone 3.
+not agent retrieval tools. Private MCP/Muse connections are now available under
+**Household → Agent connections**. See [private agent setup](../docs/agent-connections.md)
+for scopes, token handling, deployment, and the Muse acceptance test. Connections
+use supplied, expiring bearer tokens; OAuth-only connector flows are not supported.
 The core-only server shows a document-library connection notice instead of
 presenting an empty library as if documents had been deleted.
 

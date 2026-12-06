@@ -78,7 +78,7 @@ class SafetyGuardrail:
     def anonymize_input(self, text: str) -> dict:
         """Detects and redacts PII like names, phone numbers, addresses, and emails.
         
-        Gracefully returns the original text if PII analysis fails.
+        Returns an error status if PII analysis fails. Callers must not index it.
         """
         try:
             results = self.analyzer.analyze(
@@ -89,7 +89,7 @@ class SafetyGuardrail:
             anonymized_result = self.anonymizer.anonymize(text=text, analyzer_results=results)
             return {"status": "Success", "text": anonymized_result.text}
         except Exception as e:
-            logger.error(f"PII Anonymization failed: {e}. Proceeding with raw text.")
+            logger.error("PII anonymization failed; document indexing must be blocked (%s).", type(e).__name__)
             return {"status": "Error", "text": text}
     
     def check_toxicity(self, text: str, *, fail_open_on_error: bool = False) -> bool:

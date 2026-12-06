@@ -74,6 +74,33 @@ public struct DocumentJob: Codable, Sendable {
     public var finished: Bool { ["succeeded", "failed", "duplicate"].contains(status) }
 }
 
+public struct AgentConnection: Codable, Identifiable, Sendable {
+    public let id: String
+    public let householdId: Int
+    public let userId: Int
+    public let name: String
+    public let scopes: [String]
+    public let createdAt: String
+    public let expiresAt: String
+    public let revokedAt: String?
+    public let lastUsedAt: String?
+    public let token: String?
+    public var isActive: Bool {
+        guard revokedAt == nil else { return false }
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = format.date(from: expiresAt) ?? ISO8601DateFormatter().date(from: expiresAt) else { return false }
+        return date > Date()
+    }
+}
+
+public struct AgentActivity: Codable, Identifiable, Sendable {
+    public let id: Int
+    public let tool: String
+    public let status: Int
+    public let createdAt: String
+}
+
 public enum APIJSON {
     public static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()

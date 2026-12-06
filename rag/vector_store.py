@@ -213,6 +213,7 @@ class PgVectorStore(VectorStore):
                         source=chunk["source"],
                         page=chunk["page"],
                         text=chunk["text"],
+                        redaction_version=chunk.get("redaction_version"),
                         embedding=embedding
                     )
                 )

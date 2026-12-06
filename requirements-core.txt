@@ -12,3 +12,4 @@ python-jose[cryptography]==3.5.0
 cryptography==49.0.0
 python-dotenv==1.2.2
 boto3==1.43.45
+mcp==1.28.0

@@ -41,6 +41,11 @@ with TestClient(core_api.app) as client:
     item = created.json()
     done = client.patch(f"{path}/{item['id']}", json={"version": 1, "completed": True})
     assert done.status_code == 200 and done.json()["completed"]
+    connection = client.post(f"/v1/households/{hid}/agent-connections", json={"scopes": ["lists:read", "documents:read"]})
+    assert connection.status_code == 201, connection.text
+    headers = {"Authorization": "Bearer " + connection.json()["token"]}
+    assert client.post("/agent/v1/tools/list_lists", json={}, headers=headers).json()["lists"][0]["id"] == lid
+    assert client.post("/agent/v1/tools/search_documents", json={"query": "filter"}, headers=headers).json()["matches"] == []
 '''
     env = {**os.environ, "DATABASE_URL": f"sqlite:///{tmp_path / 'runtime.db'}",
            "OPENAI_API_KEY": "", "OPENAI_KEY": ""}

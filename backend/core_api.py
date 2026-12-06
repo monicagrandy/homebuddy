@@ -12,6 +12,7 @@ from backend.core.routes import router
 from backend.db import engine
 from backend.middleware import TrustedHostGuard
 from backend.migrations import upgrade_database
+from backend.agent_access.transport import agent_lifespan, attach_agent_interface
 
 
 @asynccontextmanager
@@ -21,7 +22,8 @@ async def lifespan(app: FastAPI):
     if missing:
         raise RuntimeError(f"Cognito configuration is incomplete: {', '.join(missing)}")
     upgrade_database(engine)
-    yield
+    async with agent_lifespan(app, engine):
+        yield
 
 
 app = FastAPI(
@@ -35,3 +37,6 @@ app.include_router(router)
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+attach_agent_interface(app)

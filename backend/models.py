@@ -122,6 +122,42 @@ class TodoItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class AgentConnection(Base):
+    __tablename__ = "agent_connections"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    scopes: Mapped[list] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class AgentReceipt(Base):
+    __tablename__ = "agent_receipts"
+    __table_args__ = (UniqueConstraint("connection_id", "request_id", name="uq_agent_receipt_request"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("agent_connections.id", ondelete="CASCADE"), nullable=False)
+    request_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    result: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AgentActivity(Base):
+    __tablename__ = "agent_activity"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True)
+    connection_id: Mapped[Optional[str]] = mapped_column(ForeignKey("agent_connections.id", ondelete="SET NULL"))
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    tool: Mapped[str] = mapped_column(String(60), nullable=False)
+    status: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class Asset(Base):
     __tablename__ = "assets"
 
@@ -220,6 +256,9 @@ class DocumentChunk(Base):
     source: Mapped[str] = mapped_column(String, nullable=False)
     page: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Only successful fail-closed ingestion may mark chunks for agent retrieval.
+    # Existing rows remain unverified until explicitly reindexed.
+    redaction_version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     if Vector is not None:
         embedding: Mapped[Optional[list[float]]] = mapped_column(Vector(settings.embedding_dimensions), nullable=True)
     else:

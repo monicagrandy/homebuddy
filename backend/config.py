@@ -89,6 +89,8 @@ class Settings:
     environment = os.getenv("ENVIRONMENT", "development").strip().lower()
     # Host headers the API answers to; empty means any (local development).
     allowed_hosts = _csv_env("ALLOWED_HOSTS")
+    agent_allowed_origins = _csv_env("AGENT_ALLOWED_ORIGINS") or ("https://api.homebuddy.chat",)
+    agent_requests_per_minute = _int_env("AGENT_REQUESTS_PER_MINUTE", 60)
     rate_limit_queries_per_minute = _int_env("RATE_LIMIT_QUERIES_PER_MINUTE", 10)
     rate_limit_documents_per_minute = _int_env("RATE_LIMIT_DOCUMENTS_PER_MINUTE", 10)
     db_pool_size = _int_env("DB_POOL_SIZE", 10)

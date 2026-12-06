@@ -69,6 +69,10 @@ struct DocumentsView: View {
                 }
             }
             Spacer()
+            Button("Reindex for agents", systemImage: "arrow.triangle.2.circlepath") {
+                Task { do { try await store.reindexDocument(document) } catch { store.report(error) } }
+            }.labelStyle(.iconOnly).disabled(store.busy || document.status != "ready")
+                .accessibilityLabel("Reindex \(document.displayName) for agents")
             Button(role: .destructive) { deleting = document } label: { Image(systemName: "trash").padding(8) }
                 .buttonStyle(.plain).disabled(store.busy || document.status != "ready").accessibilityLabel("Delete \(document.displayName)")
         }.padding(18).background(.white, in: RoundedRectangle(cornerRadius: 18))

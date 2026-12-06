@@ -4,6 +4,7 @@ import queue
 import secrets
 import threading
 from contextlib import asynccontextmanager
+from backend.agent_access.transport import agent_lifespan, attach_agent_interface
 from pathlib import Path
 from datetime import datetime, time, timedelta, timezone
 from urllib.parse import quote, urlparse
@@ -239,7 +240,8 @@ async def lifespan(app: FastAPI):
         _maintenance_worker = MaintenanceWorker(_maintenance_tasks(job_runner))
         _maintenance_worker.start()
     try:
-        yield
+        async with agent_lifespan(app, engine):
+            yield
     finally:
         for worker in (_document_job_worker, _maintenance_worker):
             if worker is not None:
@@ -1186,6 +1188,37 @@ def get_document_job(
     return _job_out(job)
 
 
+@app.post("/documents/{entry_id}/reindex", response_model=DocumentJobOut, status_code=202,
+          dependencies=[Depends(rate_limited("documents"))])
+def reindex_document(entry_id: str, household_id: int, response: Response,
+                     session: Session = Depends(get_session),
+                     identity: AuthenticatedIdentity = Depends(get_current_identity)):
+    """Re-run fail-closed ingestion on a stored PDF, preserving its ID and original."""
+    from backend.core.service import member
+    user = _get_or_create_user(session, identity)
+    member(session, user.id, household_id, write=True)
+    document = session.scalar(select(Document).where(
+        Document.household_id == household_id, Document.entry_id == entry_id))
+    if document is None:
+        raise HTTPException(404, "Document not found.")
+    existing = session.scalar(select(IngestionJob).where(
+        IngestionJob.household_id == household_id, IngestionJob.entry_id == entry_id,
+        IngestionJob.status.in_(("queued", "running"))))
+    if existing:
+        response.status_code = 200
+        return _job_out(existing)
+    if document.file_bytes is None:
+        raise HTTPException(422, "This document has no stored PDF. Upload a PDF through the document index endpoint to reindex it.")
+    job = IngestionJob(id=str(uuid.uuid4()), household_id=household_id, user_id=user.id,
+        entry_id=entry_id, created_document=False, status="queued", attempts=0, run_after=utc_now())
+    document.status = "indexing"
+    session.add(job)
+    session.commit()
+    if _document_job_worker is not None:
+        _document_job_worker.notify()
+    return _job_out(job)
+
+
 @app.post("/query", response_model=QueryResponse, dependencies=[Depends(rate_limited("query"))])
 def query(
     payload: QueryRequest,
@@ -1468,3 +1501,6 @@ def demo_query_stream(
 if settings.environment == "development":
     # Caddy serves deploy/site in production; locally the demo page is at http://localhost:8000/site/.
     app.mount("/site", StaticFiles(directory=Path(__file__).resolve().parent.parent / "deploy" / "site", html=True))
+
+
+attach_agent_interface(app)

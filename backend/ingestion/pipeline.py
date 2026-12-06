@@ -113,6 +113,7 @@ class IngestionPipeline:
                             "source": entry_id,
                             "page": page_idx + 1,
                             "doc_type": doc_type,
+                            "redaction_version": 1,
                         }
                     )
 
@@ -159,6 +160,7 @@ class IngestionPipeline:
                             "source": url,
                             "page": page_idx + 1,
                             "doc_type": doc_type,
+                            "redaction_version": 1,
                         }
                     )
 

@@ -28,5 +28,8 @@ docs/*
 /apple/build/
 /apple/.swiftpm/
 *.xcuserstate
+xcuserdata/
+!docs/agent-connections.md
+!docs/HOMEBUDDY_DIFFERENTIAL_REVIEW_2026-12-06.md
 /.local/
 /backups/

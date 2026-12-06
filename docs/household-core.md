@@ -44,8 +44,9 @@ Its existing AI configuration and warmup requirements still apply.
 
 The standalone core server intentionally does not expose document/chat routes.
 It creates no second copy of household data. It can share Postgres with the existing
-server. Standalone document tools and an authenticated MCP adapter are later work;
-no MCP grants or agent connections are implemented by milestone 1.
+server. Milestone 3 adds private household-scoped agent connections, MCP and HTTP
+tool adapters, and verified redacted document retrieval. See
+[agent connections](agent-connections.md) for the current deployment and Muse setup.
 
 Document redaction and chunking are preserved. Ingestion now refuses to index when
 redaction returns an error or malformed output. This protects new indexing; it does
@@ -198,7 +199,7 @@ checks. Household-scoped queries and a composite list/household foreign key prev
 items being attached to another household's list. Unknown or inaccessible resources
 return 404; insufficient owner privileges return 403; invalid inputs return 422.
 Services live in `backend/core/service.py`, separate from the HTTP adapter for reuse
-by a future MCP adapter. Legacy `/tasks` and maintenance task data are unchanged.
+by the private MCP/HTTP agent adapters. Legacy `/tasks` and maintenance task data are unchanged.
 
 ## Verification
 

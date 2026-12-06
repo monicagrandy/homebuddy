@@ -261,6 +261,32 @@ final class HomeStore: ObservableObject {
         return result
     }
     private var homePath: [String] { ["v1", "households", "\(householdId ?? 0)"] }
+    func agentConnections() async throws -> [AgentConnection] {
+        guard let session, let hid = householdId else { throw ClientError.changedSession }
+        let scope = revision; let account = connection
+        let rows = try await pages(AgentConnection.self, session: session, path: ["v1", "households", "\(hid)", "agent-connections"])
+        guard scope == revision, account == connection else { throw ClientError.changedSession }
+        return rows
+    }
+    func connectAgent(name: String, scopes: [String], days: Int) async throws -> AgentConnection {
+        let path = homePath + ["agent-connections"]
+        return try await write(household: householdId) {
+            try await $0.value(AgentConnection.self, path, method: "POST", body: APIJSON.body([
+                "name": name, "scopes": scopes, "expires_in_days": days]))
+        }
+    }
+    func revokeAgent(_ agent: AgentConnection) async throws {
+        let path = ["v1", "households", "\(agent.householdId)", "agent-connections", agent.id]
+        _ = try await write(household: agent.householdId) { try await $0.data(path, method: "DELETE") }
+    }
+    func agentActivity(_ agent: AgentConnection) async throws -> [AgentActivity] {
+        guard let session, householdId == agent.householdId else { throw ClientError.changedSession }
+        let scope = revision; let account = connection
+        let values = try await session.value([AgentActivity].self,
+            ["v1", "households", "\(agent.householdId)", "agent-connections", agent.id, "activity"])
+        guard scope == revision, account == connection else { throw ClientError.changedSession }
+        return values
+    }
     func createHousehold(name: String) async throws {
         let created = try await write { try await $0.value(Household.self, ["v1", "households"], method: "POST", body: APIJSON.body(["name": name])) }
         households.append(created); householdId = created.id
@@ -341,6 +367,15 @@ final class HomeStore: ObservableObject {
         let data = try await session.data(["documents", document.entryId, "file"], query: [.init(name: "household_id", value: "\(hid)")])
         guard scope == revision, data.starts(with: Data("%PDF-".utf8)) else { throw ClientError.invalidResponse }
         return data
+    }
+    func reindexDocument(_ document: HouseholdDocument) async throws {
+        guard let hid = householdId else { throw ClientError.changedSession }
+        let path = ["documents", document.entryId, "reindex"]
+        uploadJob = try await write(household: hid) {
+            try await $0.value(DocumentJob.self, path, method: "POST", query: [.init(name: "household_id", value: "\(hid)")])
+        }
+        uploadStatus = "Refreshing the redacted index for your agents…"
+        await refresh()
     }
     func deleteDocument(_ document: HouseholdDocument) async throws {
         guard let hid = householdId else { throw ClientError.changedSession }

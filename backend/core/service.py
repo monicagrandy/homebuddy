@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from backend.models import Household, HouseholdInvitation, HouseholdMember, TodoItem, TodoList, User
+from backend.models import AgentConnection, Household, HouseholdInvitation, HouseholdMember, TodoItem, TodoList, User
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -76,6 +76,10 @@ def change_member(session, actor_id, household_id, target_id, *, role=None, remo
     if remove or role != target.role:
         _protect_last_owner(session, target)
     if remove:
+        session.execute(update(AgentConnection).where(
+            AgentConnection.household_id == household_id, AgentConnection.user_id == target_id,
+            AgentConnection.revoked_at.is_(None),
+        ).values(revoked_at=now()))
         session.execute(update(TodoItem).where(
             TodoItem.household_id == household_id, TodoItem.assignee_user_id == target_id,
         ).values(assignee_user_id=None, version=TodoItem.version + 1,

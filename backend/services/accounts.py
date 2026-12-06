@@ -8,6 +8,9 @@ from sqlalchemy.orm import Session
 
 from backend.config import get_logger, settings
 from backend.models import (
+    AgentActivity,
+    AgentConnection,
+    AgentReceipt,
     Asset,
     Case,
     ContractorSearchUsage,
@@ -48,6 +51,10 @@ _HOUSEHOLD_TABLES = (
 
 
 def _delete_household(session: Session, household_id: int) -> None:
+    connection_ids = select(AgentConnection.id).where(AgentConnection.household_id == household_id)
+    session.execute(delete(AgentReceipt).where(AgentReceipt.connection_id.in_(connection_ids)), execution_options=_BULK)
+    session.execute(delete(AgentActivity).where(AgentActivity.household_id == household_id), execution_options=_BULK)
+    session.execute(delete(AgentConnection).where(AgentConnection.household_id == household_id), execution_options=_BULK)
     for model in _HOUSEHOLD_TABLES:
         session.execute(delete(model).where(model.household_id == household_id), execution_options=_BULK)
     session.execute(delete(Household).where(Household.id == household_id), execution_options=_BULK)
@@ -74,6 +81,19 @@ def delete_account(session: Session, user_id: int) -> list[int]:
     conversations and jobs go; the documents they added stay for the others.
     """
     removed: list[int] = []
+    # Match agent writes/revocation lock order: household first, then capability
+    # and receipts. Lock multiple households in a stable order before cleanup.
+    household_ids = list(session.scalars(select(HouseholdMember.household_id).where(
+        HouseholdMember.user_id == user_id).order_by(HouseholdMember.household_id)))
+    if household_ids:
+        session.execute(select(Household.id).where(Household.id.in_(household_ids))
+                        .order_by(Household.id).with_for_update()).all()
+    connection_ids = list(session.scalars(select(AgentConnection.id).where(AgentConnection.user_id == user_id)))
+    session.execute(update(AgentActivity).where(AgentActivity.user_id == user_id).values(user_id=None), execution_options=_BULK)
+    if connection_ids:
+        session.execute(update(AgentActivity).where(AgentActivity.connection_id.in_(connection_ids)).values(connection_id=None), execution_options=_BULK)
+        session.execute(delete(AgentReceipt).where(AgentReceipt.connection_id.in_(connection_ids)), execution_options=_BULK)
+        session.execute(delete(AgentConnection).where(AgentConnection.id.in_(connection_ids)), execution_options=_BULK)
     for membership in session.scalars(select(HouseholdMember).where(HouseholdMember.user_id == user_id)
                                       .order_by(HouseholdMember.household_id)).all():
         session.execute(select(Household.id).where(Household.id == membership.household_id).with_for_update()).first()
