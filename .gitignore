@@ -1,4 +1,5 @@
 .venv/
+.venv-core/
 __pycache__/
 *.pyc
 .env
@@ -14,6 +15,8 @@ registry/db.json
 /.deepeval/
 docs/*
 !docs/aws-lightsail-deploy.md
+!docs/android-testing.md
+!docs/household-core.md
 /better-binder-skill/
 /test_alexa_handler.py
 /loadtests/users.json
@@ -21,3 +24,9 @@ docs/*
 /loadtests/reports/
 /.playwright-mcp/
 /signin.png
+/apple/.build/
+/apple/build/
+/apple/.swiftpm/
+*.xcuserstate
+/.local/
+/backups/

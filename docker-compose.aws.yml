@@ -25,6 +25,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-homebuddy}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting Docker Compose.}@db:5432/${POSTGRES_DB:-home_buddy}
       VECTOR_STORE_PROVIDER: pgvector
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-homebuddy.chat,api.homebuddy.chat,backend}
       ENVIRONMENT: production
       # Caddy is the only way in and sets X-Forwarded-For itself, so trust it for the
       # visitor's IP (the demo's per-visitor limits key on it).

@@ -17,4 +17,9 @@ chroma_db/
 docs/
 tests/
 better-binder-skill/
-
+contracts/
+.local/
+.venv-core/
+apple/.build/
+apple/build/
+backups/

@@ -1,0 +1,67 @@
+{
+  "households": [
+    {
+      "home_type": "",
+      "id": 1,
+      "name": "Our home",
+      "role": "owner",
+      "zip_code": ""
+    }
+  ],
+  "invitation": {
+    "accepted_at": null,
+    "created_at": "2026-12-05T20:00:00Z",
+    "email": "member@example.com",
+    "expires_at": "2026-12-05T20:00:00Z",
+    "household_id": 1,
+    "id": 1,
+    "status": "pending",
+    "token": "fixture-invitation-token"
+  },
+  "list": {
+    "created_at": "2026-12-05T20:00:00Z",
+    "created_by_user_id": 1,
+    "household_id": 1,
+    "id": 1,
+    "name": "Shopping",
+    "updated_at": "2026-12-05T20:00:00Z",
+    "updated_by_user_id": 1,
+    "version": 1
+  },
+  "members": [
+    {
+      "display_name": "Owner",
+      "email": "owner@example.com",
+      "role": "owner",
+      "user_id": 1
+    },
+    {
+      "display_name": "Member",
+      "email": "member@example.com",
+      "role": "member",
+      "user_id": 2
+    }
+  ],
+  "profile": {
+    "cognito_sub": "owner-sub",
+    "display_name": "Owner",
+    "email": "owner@example.com",
+    "id": 1
+  },
+  "todo": {
+    "assignee_user_id": 2,
+    "completed": true,
+    "completed_at": "2026-12-05T20:00:00Z",
+    "created_at": "2026-12-05T20:00:00Z",
+    "created_by_user_id": 1,
+    "due_date": "2026-12-12",
+    "household_id": 1,
+    "id": 1,
+    "list_id": 1,
+    "notes": null,
+    "title": "Buy paint",
+    "updated_at": "2026-12-05T20:00:00Z",
+    "updated_by_user_id": 2,
+    "version": 2
+  }
+}

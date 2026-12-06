@@ -182,6 +182,32 @@ homebuddy.chat is a demo page with no sign-in. Visitors ask the real agent about
 3. Visitors get 3 questions a minute and 20 a day, and the whole demo stops at 300 a day (UTC). Change them with `DEMO_QUERIES_PER_MINUTE`, `DEMO_QUERIES_PER_VISITOR_PER_DAY` and `DEMO_QUERIES_PER_DAY`. The counts live in memory, so a restart resets them.
 4. To bring back the signed-in web app, start it with `docker compose -f docker-compose.aws.yml --profile web-app up -d` and switch the Caddyfile back to `reverse_proxy frontend:8501` (the comment at the end of the `homebuddy.chat` block shows how).
 
+### API subdomain for the mobile apps
+
+The native apps call the backend directly at `api.homebuddy.chat`. The backend still publishes no port of its own; Caddy is the only way in.
+
+1. Add a second `A` record, `api`, pointing at the same static IP. Caddy requests its HTTPS certificate automatically on the next start.
+2. The `api.homebuddy.chat` block in the Caddyfile:
+   - limits request bodies (60 MB for `/documents*`, 256 KB otherwise)
+   - streams answers without buffering
+3. `docker-compose.aws.yml` runs the backend with `ENVIRONMENT=production` (hides `/docs` and `/openapi.json`) and `ALLOWED_HOSTS=api.homebuddy.chat,backend`. Override `ALLOWED_HOSTS` in `.env` if your domain differs.
+4. Per-user limits default to 10 questions and 10 document uploads per minute. Change them with `RATE_LIMIT_QUERIES_PER_MINUTE` and `RATE_LIMIT_DOCUMENTS_PER_MINUTE`.
+
+Check the Caddyfile before restarting Caddy:
+
+```bash
+docker compose -f docker-compose.aws.yml run --rm caddy caddy validate --config /etc/caddy/Caddyfile
+```
+
+After deploying, from your laptop:
+
+```bash
+curl -s https://api.homebuddy.chat/health
+curl -s -o /dev/null -w "%{http_code}\n" https://api.homebuddy.chat/docs
+```
+
+The first should return JSON and the second `404`.
+
 ## Step 5: Configure Cognito before launch
 
 HomeBuddy requires Cognito for sign-in.
@@ -212,6 +238,51 @@ COGNITO_REDIRECT_URI=https://homebuddy.yourdomain.com
 COGNITO_LOGOUT_REDIRECT_URI=https://homebuddy.yourdomain.com
 COGNITO_ALLOWED_GROUPS=beta-testers
 ```
+
+### Android app client
+
+The Android app signs in with its own **public** app client in the same user pool, so the same account works on the web and on phones. In the user pool, add an app client:
+
+1. App type: **Public client** (no client secret; a secret can't be kept on a phone).
+2. OAuth grant: **Authorization code** only. PKCE is used automatically for public clients.
+3. Scopes: `openid`, `email`, `profile`.
+4. Callback URL `homebuddy://auth/callback` and sign-out URL `homebuddy://auth/signout`.
+5. Token lifetimes: access and ID tokens 1 hour; refresh token 30–365 days. This is how long a phone stays signed in without opening the app.
+6. Turn on token revocation.
+
+Add the new client id to the backend's `.env` (comma-separate several, e.g. when iOS arrives):
+
+```env
+COGNITO_MOBILE_APP_CLIENT_IDS=<android-client-id>
+```
+
+Every signed-in phone gets its own tokens, so one account can be signed in on several devices at once.
+
+### Account deletion
+
+Google Play requires apps to let people delete their account both in the app and on the web. `DELETE /me` removes the user's data, then deletes their Cognito user, which needs AWS credentials:
+
+1. In IAM, create a user (or access key) whose only permission is `cognito-idp:AdminDeleteUser` on your user pool's ARN.
+2. Add its key to the server's `.env` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. `COGNITO_USER_POOL_ID` and `COGNITO_REGION` must be set too.
+3. The web link for the Play Console's Data safety form is `https://homebuddy.chat/?page=delete-account`. After sign-in it opens My Profile, where "Delete account…" lives.
+
+Without the key, the data is still deleted but the Cognito sign-in remains, and the backend logs a warning.
+
+### Privacy before going public
+
+Do these before publishing the apps:
+
+1. **Encrypt stored documents.** Generate a key and add it to `.env` as `DOCUMENT_ENCRYPTION_KEY`, then encrypt files saved earlier:
+
+   ```bash
+   docker compose -f docker-compose.aws.yml exec backend python -c "from backend.encryption import generate_key; print(generate_key())"
+   docker compose -f docker-compose.aws.yml up -d backend
+   docker compose -f docker-compose.aws.yml exec backend python scripts/encrypt_documents.py --apply
+   ```
+
+   Back the key up with your other secrets. Without it, stored files can't be read back; search keeps working because it uses the extracted text.
+2. **Decide what LangSmith sees.** It records full questions and answers by default. To keep monitoring without storing content, add `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` to `.env`, or turn tracing off with `LANGCHAIN_TRACING_V2=false`. Update the Privacy Policy to match.
+3. **Review the policy pages.** `deploy/site/privacy.html` and `deploy/site/terms.html` are served at `/privacy` and `/terms`. Fill in the contact address and check they still describe what Home Buddy does.
 
 ## Step 6: Start HomeBuddy
 
@@ -277,6 +348,26 @@ docker compose -f docker-compose.aws.yml down -v
 ```
 
 Be careful with `-v`. That deletes your local Postgres data for this deployment.
+
+### Database migrations
+
+The backend runs `alembic upgrade head` on startup, so schema changes apply as part of `docker compose up -d --build`.
+
+The first deploy with migrations also repairs the schema left behind by older `create_all` runs: it adds `ON DELETE` rules to foreign keys and a unique constraint on documents `(household_id, entry_id)`. Before that deploy:
+
+1. Take a Lightsail snapshot.
+2. Check for duplicate document ids, which would stop the migration with a clear error (use your `POSTGRES_USER` and `POSTGRES_DB` if you changed them):
+
+```bash
+docker compose -f docker-compose.aws.yml exec db psql -U homebuddy -d home_buddy -c \
+  "SELECT household_id, entry_id, COUNT(*) FROM documents GROUP BY 1, 2 HAVING COUNT(*) > 1;"
+```
+
+3. After the deploy, confirm the version:
+
+```bash
+docker compose -f docker-compose.aws.yml exec backend alembic current
+```
 
 ## Backup advice
 

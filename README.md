@@ -1,5 +1,21 @@
 # HomeBuddy
 
+HomeBuddy is expanding into a shared household workspace. Milestone 1 adds
+household invitations, shared lists, and todos under `/v1`, with a standalone
+server that requires no AI credentials:
+
+```bash
+uvicorn backend.core_api:app --reload
+```
+
+See [the household core guide](docs/household-core.md) for setup, API behavior,
+collaboration rules, and the relationship to the existing document server.
+The existing `backend.api:app` also serves these new routes alongside documents/RAG.
+
+Milestone 2 adds a native SwiftUI app for Mac and iPhone. See
+[the Apple app guide](apple/README.md) to build the Mac app, configure sign-in,
+and open the iPhone project in Xcode.
+
 HomeBuddy is a Streamlit + FastAPI household assistant built around a LangGraph
 workflow. It answers grounded questions from uploaded documents, routes hazardous
 queries to a safety flow, drafts follow-up cases and tasks, and can suggest local
@@ -88,6 +104,14 @@ Example local connection string:
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/home_buddy
 ```
 
+The backend applies database migrations (Alembic, in `alembic/versions/`) every time it starts, so a fresh database needs no manual setup. When you change a model in `backend/models.py`, add a migration:
+
+```bash
+alembic revision --autogenerate -m "describe the change"
+alembic upgrade head
+alembic check   # fails if the database and the models disagree
+```
+
 ### 3. Start the backend and frontend
 
 Run these in separate terminals:
@@ -173,6 +197,22 @@ Run pytest:
 ```bash
 pytest -q
 ```
+
+The Postgres migration tests are skipped unless you point them at a server whose user can create databases:
+
+```bash
+PG_TEST_URL=postgresql+psycopg://postgres:postgres@localhost:5432/postgres pytest -q tests/test_migrations.py
+```
+
+### API contract for the native apps
+
+`contracts/openapi.json` and `contracts/fixtures/` (recorded responses and streamed answers) are what the Android app's tests check against. `tests/contract` fails when the API no longer matches them. After an intended API change, regenerate and commit them:
+
+```bash
+python scripts/export_contract.py
+```
+
+The script refuses changes that would break apps already installed, such as a removed route or field, unless you pass `--allow-breaking`.
 
 Run all local eval suites:
 

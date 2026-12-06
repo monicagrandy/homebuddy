@@ -4,8 +4,11 @@ import sys
 from functools import cached_property
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-from openai import OpenAI
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from langchain_openai import ChatOpenAI
+    from openai import OpenAI
 
 load_dotenv()
 
@@ -61,6 +64,8 @@ class Settings:
     cognito_region = os.getenv("COGNITO_REGION", "")
     cognito_user_pool_id = os.getenv("COGNITO_USER_POOL_ID", "")
     cognito_app_client_id = os.getenv("COGNITO_APP_CLIENT_ID", "")
+    # Public (no secret) app clients for the native apps, e.g. Android and later iOS.
+    cognito_mobile_app_client_ids = _csv_env("COGNITO_MOBILE_APP_CLIENT_IDS")
     cognito_issuer = os.getenv("COGNITO_ISSUER", "")
     cognito_jwks_url = os.getenv("COGNITO_JWKS_URL", "")
     cognito_app_client_secret = os.getenv("COGNITO_APP_CLIENT_SECRET")
@@ -81,18 +86,36 @@ class Settings:
     contractor_suggestion_limit = _int_env("CONTRACTOR_SUGGESTION_LIMIT", 3)
     contractor_search_monthly_limit = _int_env("CONTRACTOR_SEARCH_MONTHLY_LIMIT", 10)
     openai_max_retries = _int_env("OPENAI_MAX_RETRIES", 2)
-    # "development" also serves the demo pages at /site (Caddy serves them in production).
     environment = os.getenv("ENVIRONMENT", "development").strip().lower()
-    # Public demo on homebuddy.chat: a household with no members holding public manuals.
-    # 0 turns the demo off.
+    # Host headers the API answers to; empty means any (local development).
+    allowed_hosts = _csv_env("ALLOWED_HOSTS")
+    rate_limit_queries_per_minute = _int_env("RATE_LIMIT_QUERIES_PER_MINUTE", 10)
+    rate_limit_documents_per_minute = _int_env("RATE_LIMIT_DOCUMENTS_PER_MINUTE", 10)
+    db_pool_size = _int_env("DB_POOL_SIZE", 10)
+    # Runs queued indexing jobs in a background thread of the backend process.
+    document_jobs_enabled = bool_env("DOCUMENT_JOBS_ENABLED", True)
+    max_upload_bytes = _int_env("MAX_UPLOAD_MB", 50) * 1024 * 1024
+    # Chats with no activity for this many days are deleted; 0 keeps them forever.
+    conversation_retention_days = _int_env("CONVERSATION_RETENTION_DAYS", 90)
+    # Daily housekeeping thread (retention, old job cleanup).
+    maintenance_enabled = bool_env("MAINTENANCE_ENABLED", True)
+    # Oldest app version the API still supports; older apps ask the user to update.
+    min_android_version = os.getenv("MIN_ANDROID_VERSION", "1.0.0")
+    db_max_overflow = _int_env("DB_MAX_OVERFLOW", 20)
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+    # Preserve the public website's isolated demo and its visitor budgets.
     demo_household_id = _int_env("DEMO_HOUSEHOLD_ID", 0)
-    # Per-visitor (IP) limits, plus a daily ceiling across all visitors; 0 turns a limit off.
     demo_queries_per_minute = _int_env("DEMO_QUERIES_PER_MINUTE", 3)
     demo_queries_per_visitor_per_day = _int_env("DEMO_QUERIES_PER_VISITOR_PER_DAY", 20)
     demo_queries_per_day = _int_env("DEMO_QUERIES_PER_DAY", 300)
     reasoning_effort = "none"
 
-    def _build_chat_model(self, *, model: str, temperature: float) -> ChatOpenAI:
+    def _build_chat_model(self, *, model: str, temperature: float) -> "ChatOpenAI":
+        from langchain_openai import ChatOpenAI
+
         return ChatOpenAI(
             model=model,
             temperature=temperature,
@@ -102,19 +125,21 @@ class Settings:
         )
 
     @cached_property
-    def llm(self) -> ChatOpenAI:
+    def llm(self) -> "ChatOpenAI":
         return self._build_chat_model(model=self.openai_model, temperature=0.3)
 
     @cached_property
-    def workflow_llm(self) -> ChatOpenAI:
+    def workflow_llm(self) -> "ChatOpenAI":
         return self._build_chat_model(model=self.workflow_openai_model, temperature=0.3)
 
     @cached_property
-    def judge_llm(self) -> ChatOpenAI:
+    def judge_llm(self) -> "ChatOpenAI":
         return self._build_chat_model(model=self.testing_openai_model, temperature=0.0)
 
     @cached_property
-    def openai_client(self) -> OpenAI:
+    def openai_client(self) -> "OpenAI":
+        from openai import OpenAI
+
         return OpenAI(api_key=self.openai_key)
 
 settings = Settings()

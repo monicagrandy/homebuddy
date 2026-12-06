@@ -12,8 +12,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
-from fastapi import HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 
+from backend.auth import AuthenticatedIdentity, get_current_identity
 from backend.config import settings
 
 
@@ -124,3 +125,25 @@ def demo_rate_limited(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_DEMO_DAILY_LIMIT_MESSAGE)
     if not demo_quota.take("all", limit=settings.demo_queries_per_day):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_DEMO_DAILY_LIMIT_MESSAGE)
+
+
+_LIMITS: dict[str, Callable[[], int]] = {
+    "query": lambda: settings.rate_limit_queries_per_minute,
+    "documents": lambda: settings.rate_limit_documents_per_minute,
+}
+
+
+def rate_limited(bucket: str):
+    """FastAPI dependency that spends one token from `bucket` for the signed-in user."""
+    limit_for = _LIMITS[bucket]
+
+    def enforce(identity: AuthenticatedIdentity = Depends(get_current_identity)) -> None:
+        retry_after = limiter.check(bucket, identity.subject, per_minute=limit_for())
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many requests. Please wait a moment and try again.",
+                headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
+            )
+
+    return enforce

@@ -1,17 +1,14 @@
 import threading
-from collections.abc import Generator
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from openai import RateLimitError
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 from backend import api
 from backend.auth import AuthenticatedIdentity
 from backend.ingestion.pipeline import IngestionCancelled
-from backend.db import Base
+from cognito_fakes import TEST_MOBILE_CLIENT_ID, TEST_WEB_CLIENT_ID
 
 
 class StubIngestionService:
@@ -52,45 +49,6 @@ class RaisingQueryService:
         raise self.error
 
 
-@pytest.fixture(autouse=True)
-def clear_dependency_overrides() -> Generator[None, None, None]:
-    api.app.dependency_overrides.clear()
-    yield
-    api.app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch) -> Generator[TestClient, None, None]:
-    db_path = tmp_path / "api_test.db"
-    engine = create_engine(
-        f"sqlite:///{db_path}",
-        connect_args={"check_same_thread": False},
-    )
-    testing_session_local = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    Base.metadata.create_all(engine)
-
-    monkeypatch.setattr(api, "engine", engine)
-    monkeypatch.setattr(api, "SessionLocal", testing_session_local)
-    monkeypatch.setattr(api.settings, "database_url", f"sqlite:///{db_path}")
-    monkeypatch.setattr(api.settings, "warm_runtime_on_startup", False)
-
-    def override_get_session():
-        with testing_session_local() as session:
-            yield session
-
-    api.app.dependency_overrides[api.get_session] = override_get_session
-    api.app.dependency_overrides[api.get_current_identity] = lambda: AuthenticatedIdentity(
-        subject="dev-user-sub",
-        email="dev@example.com",
-        display_name="Dev User",
-    )
-
-    with TestClient(api.app) as test_client:
-        yield test_client
-
-    engine.dispose()
-
-
 def _create_household(client: TestClient) -> dict:
     bootstrap_response = client.get("/auth/me")
     assert bootstrap_response.status_code == 200
@@ -117,6 +75,61 @@ def test_auth_me_creates_user_from_authenticated_identity(client: TestClient):
         "email": "dev@example.com",
         "display_name": "Dev User",
     }
+
+
+def test_auth_bootstrap_creates_user_from_mobile_client_tokens(client: TestClient, cognito_tokens):
+    access_token = cognito_tokens.access_token(sub="android-sub", client_id=TEST_MOBILE_CLIENT_ID)
+    id_token = cognito_tokens.id_token(
+        sub="android-sub",
+        email="android@example.com",
+        client_id=TEST_MOBILE_CLIENT_ID,
+        access_token=access_token,
+        name="Android User",
+    )
+
+    response = client.post("/auth/bootstrap", json={"id_token": id_token, "access_token": access_token})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": 1,
+        "cognito_sub": "android-sub",
+        "email": "android@example.com",
+        "display_name": "Android User",
+    }
+
+
+def test_one_account_works_from_web_and_mobile_clients_at_once(client: TestClient, cognito_tokens):
+    api.app.dependency_overrides.pop(api.get_current_identity)
+    web_access = cognito_tokens.access_token(sub="shared-sub", client_id=TEST_WEB_CLIENT_ID)
+    mobile_access = cognito_tokens.access_token(sub="shared-sub", client_id=TEST_MOBILE_CLIENT_ID)
+    client.post(
+        "/auth/bootstrap",
+        json={
+            "id_token": cognito_tokens.id_token(sub="shared-sub", email="shared@example.com", access_token=web_access),
+            "access_token": web_access,
+        },
+    )
+    created = client.post(
+        "/households",
+        json={"name": "Primary Home", "zip_code": "80202", "home_type": "single_family"},
+        headers={"Authorization": f"Bearer {web_access}"},
+    )
+    assert created.status_code == 201
+
+    from_web = client.get("/households", headers={"Authorization": f"Bearer {web_access}"})
+    from_mobile = client.get("/households", headers={"Authorization": f"Bearer {mobile_access}"})
+
+    assert from_web.status_code == from_mobile.status_code == 200
+    assert from_mobile.json() == from_web.json() == [created.json()]
+
+
+def test_api_rejects_tokens_from_unknown_app_clients(client: TestClient, cognito_tokens):
+    api.app.dependency_overrides.pop(api.get_current_identity)
+    token = cognito_tokens.access_token(client_id="someone-elses-client")
+
+    response = client.get("/households", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 401
 
 
 def test_auth_me_rejects_user_outside_allowed_cognito_groups(client: TestClient, monkeypatch):
@@ -251,6 +264,7 @@ def test_document_upload_is_saved_and_can_be_reindexed_without_reupload(client: 
             "download_url": None,
             "doc_type": "manual",
             "uploaded_at": documents_response.json()[0]["uploaded_at"],
+            "status": "ready",
         }
     ]
 
@@ -393,6 +407,9 @@ def test_query_persists_sanitized_messages_to_conversation_history(client: TestC
             "role": "user",
             "content": "How do I clean the dishwasher?",
             "created_at": messages_response.json()[0]["created_at"],
+            "sources": [],
+            "urgency_level": None,
+            "should_escalate": False,
         },
         {
             "id": 2,
@@ -401,6 +418,9 @@ def test_query_persists_sanitized_messages_to_conversation_history(client: TestC
             "role": "assistant",
             "content": "Clean the dishwasher filter and run a hot cycle.",
             "created_at": messages_response.json()[1]["created_at"],
+            "sources": [],
+            "urgency_level": None,
+            "should_escalate": False,
         },
     ]
 
@@ -526,24 +546,32 @@ def test_streaming_query_emits_token_events_and_persists_final_turn(client: Test
     ]
     assert [api.json.loads(item) for item in sse_events] == [
         {
+            "v": 1,
             "type": "user_accepted",
             "sanitized_query": "How do I clean the dishwasher?",
             "input_blocked": False,
+            "conversation_id": "session-stream-1",
+            "message_id": 1,
         },
         {
+            "v": 1,
             "type": "status",
             "message": "🧭 Routing complete: document_qa_agent",
         },
         {
+            "v": 1,
             "type": "token",
             "text": "Clean ",
         },
         {
+            "v": 1,
             "type": "token",
             "text": "the filter.",
         },
         {
+            "v": 1,
             "type": "final",
+            "message_id": 2,
             "result": {
                 "answer": "Clean the filter.",
                 "query": "How do I clean the dishwasher filter?",
@@ -558,6 +586,7 @@ def test_streaming_query_emits_token_events_and_persists_final_turn(client: Test
                 "task_draft": None,
                 "contractor_suggestions": [],
                 "retrieval_context": [],
+                "sources": [],
             },
         },
     ]
@@ -588,6 +617,9 @@ def test_streaming_query_emits_token_events_and_persists_final_turn(client: Test
             "role": "user",
             "content": "How do I clean the dishwasher?",
             "created_at": messages_response.json()[0]["created_at"],
+            "sources": [],
+            "urgency_level": None,
+            "should_escalate": False,
         },
         {
             "id": 2,
@@ -596,5 +628,8 @@ def test_streaming_query_emits_token_events_and_persists_final_turn(client: Test
             "role": "assistant",
             "content": "Clean the filter.",
             "created_at": messages_response.json()[1]["created_at"],
+            "sources": [],
+            "urgency_level": None,
+            "should_escalate": False,
         },
     ]
